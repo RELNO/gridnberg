@@ -15,6 +15,11 @@ const DECK_3D_LAYER_ID = "routing-network-3d";
 const DECK_3D_BEFORE_LAYER_ID = "route-distance-halo";
 const DECK_3D_LINE_WIDTH_PIXELS = 1.65;
 const MESH_3D_ALTITUDE_MULTIPLIER = 0.18;
+const REACHABLE_PREVIEW_SOURCE_ID = "reachable-boundary-preview";
+const REACHABLE_PREVIEW_LAYER_ID = "reachable-boundary-preview";
+const REACHABLE_PREVIEW_OPACITY = 0.24;
+const REACHABLE_WORK_SLICE_MS = 8;
+const ROUTE_COST_EPSILON = 0.000001;
 const MESH_3D_VIEW = {
   pitch: 62,
   bearing: -28,
@@ -37,6 +42,10 @@ const SCENARIOS = [
     source: "route-distance",
     summaryId: "distance-summary",
     lengthId: "distance-length",
+    budgetId: "distance-budget",
+    boundarySource: "reachable-boundary-distance",
+    boundaryWidth: 5.6,
+    boundaryDash: null,
     width: 5.8,
   },
   {
@@ -46,6 +55,10 @@ const SCENARIOS = [
     source: "route-accessible",
     summaryId: "accessible-summary",
     lengthId: "accessible-length",
+    budgetId: "accessible-budget",
+    boundarySource: "reachable-boundary-accessible",
+    boundaryWidth: 4.2,
+    boundaryDash: [2.4, 1.4],
     width: 4.4,
   },
   {
@@ -55,6 +68,10 @@ const SCENARIOS = [
     source: "route-comfort",
     summaryId: "comfort-summary",
     lengthId: "comfort-length",
+    budgetId: "comfort-budget",
+    boundarySource: "reachable-boundary-comfort",
+    boundaryWidth: 2.8,
+    boundaryDash: [0.7, 1.25],
     width: 3.3,
   },
 ];
@@ -78,11 +95,13 @@ const state = {
   originMarker: null,
   destMarker: null,
   routeRequest: 0,
+  routeResults: {},
   slopeHoverIndex: null,
   slopePopup: null,
   activeSlopeSegmentId: null,
   mesh3dBoost: MESH_3D_DEFAULT_BOOST,
   networkIntensity: NETWORK_INTENSITY_DEFAULT,
+  networkVisible: false,
   deckOverlay: null,
   deck3dData: null,
   elevationStats: null,
@@ -92,6 +111,7 @@ const state = {
     accessible: true,
     comfort: true,
   },
+  reachableBoundaryVisibility: true,
   panelCollapsed: false,
   infoModalReturnFocus: null,
 };
@@ -197,10 +217,32 @@ function formatMeters(value) {
   return `${Math.round(value)} m`;
 }
 
+function formatCostScore(value) {
+  if (!Number.isFinite(value)) return "--";
+  return Math.round(value).toLocaleString();
+}
+
 function formatSignedMeters(value) {
   if (!Number.isFinite(value)) return "--";
   const rounded = Math.round(value);
   return `${rounded > 0 ? "+" : ""}${rounded} m`;
+}
+
+function nextAnimationFrame() {
+  return new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
+function setReachableBoundaryAnalysis(active, message = "") {
+  const stateElement = document.getElementById("reachable-boundary-state");
+  const textElement = document.getElementById("reachable-boundary-state-text");
+  const control = document.getElementById("reachable-boundary-control");
+
+  document.documentElement.dataset.reachableBoundaryState = active
+    ? "loading"
+    : "ready";
+  if (control) control.setAttribute("aria-busy", String(active));
+  if (stateElement) stateElement.hidden = !active;
+  if (textElement && message) textElement.textContent = message;
 }
 
 function markerElement(kind, label) {
@@ -394,12 +436,13 @@ function fitRouteView() {
   }
 
   for (const scenario of SCENARIOS) {
-    const source = state.map.getSource(scenario.source);
-    const coordinates = source?._data?.features?.[0]?.geometry?.coordinates;
-    if (!coordinates) continue;
-    for (const coordinate of coordinates) {
-      bounds.extend(coordinate);
-      hasBounds = true;
+    const route = state.routeResults[scenario.key];
+    for (const feature of [route?.feature, route?.reachableBoundary?.feature]) {
+      const coordinates = feature?.geometry?.coordinates;
+      if (!coordinates) continue;
+      if (extendBoundsWithCoordinates(bounds, coordinates)) {
+        hasBounds = true;
+      }
     }
   }
 
@@ -415,6 +458,24 @@ function fitRouteView() {
     duration: 700,
     maxZoom: 14.35,
   });
+}
+
+function extendBoundsWithCoordinates(bounds, coordinates) {
+  if (
+    Array.isArray(coordinates) &&
+    coordinates.length >= 2 &&
+    Number.isFinite(coordinates[0]) &&
+    Number.isFinite(coordinates[1])
+  ) {
+    bounds.extend(coordinates);
+    return true;
+  }
+
+  let extended = false;
+  for (const child of coordinates || []) {
+    extended = extendBoundsWithCoordinates(bounds, child) || extended;
+  }
+  return extended;
 }
 
 function addNetworkLayer(networkDisplayData) {
@@ -495,12 +556,74 @@ function networkIntensityRatio() {
 }
 
 function addRouteLayers() {
+  state.map.addSource(REACHABLE_PREVIEW_SOURCE_ID, {
+    type: "geojson",
+    data: emptyFeatureCollection(),
+  });
+
+  state.map.addLayer({
+    id: REACHABLE_PREVIEW_LAYER_ID,
+    type: "line",
+    source: REACHABLE_PREVIEW_SOURCE_ID,
+    layout: {
+      "line-cap": "round",
+      "line-join": "round",
+    },
+    paint: {
+      "line-color": "#f4f4f4",
+      "line-width": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        9,
+        1.2,
+        14,
+        3.2,
+        18,
+        6.2,
+      ],
+      "line-dasharray": [1.2, 1.8],
+      "line-opacity": REACHABLE_PREVIEW_OPACITY,
+      "line-opacity-transition": { duration: 280, delay: 0 },
+    },
+  });
+
   for (const scenario of SCENARIOS) {
-    state.map.addSource(scenario.source, {
+    state.map.addSource(scenario.boundarySource, {
       type: "geojson",
       data: emptyFeatureCollection(),
     });
 
+    state.map.addSource(scenario.source, {
+      type: "geojson",
+      data: emptyFeatureCollection(),
+    });
+  }
+
+  for (const scenario of SCENARIOS) {
+    const paint = {
+      "line-color": scenario.color,
+      "line-width": reachableBoundaryWidthExpression(scenario),
+      "line-blur": 0.25,
+      "line-opacity": 0.9,
+    };
+    if (scenario.boundaryDash) {
+      paint["line-dasharray"] = scenario.boundaryDash;
+    }
+
+    state.map.addLayer({
+      id: scenario.boundarySource,
+      type: "line",
+      source: scenario.boundarySource,
+      layout: {
+        "line-cap": "round",
+        "line-join": "round",
+      },
+      paint,
+    });
+  }
+
+  for (const scenario of SCENARIOS) {
     state.map.addLayer({
       id: `${scenario.source}-halo`,
       type: "line",
@@ -542,6 +665,20 @@ function addRouteLayers() {
       },
     });
   }
+}
+
+function reachableBoundaryWidthExpression(scenario) {
+  return [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    9,
+    Math.max(1.2, scenario.boundaryWidth - 3.6),
+    14,
+    scenario.boundaryWidth,
+    18,
+    scenario.boundaryWidth + 2.4,
+  ];
 }
 
 function routeShadowWidthExpression(scenario) {
@@ -654,6 +791,14 @@ function wireControls() {
   wireSlopeHover();
   wireMesh3dControls();
 
+  const reachableToggle = document.getElementById("reachable-boundary-toggle");
+  if (reachableToggle) {
+    reachableToggle.checked = state.reachableBoundaryVisibility;
+    reachableToggle.addEventListener("change", (event) => {
+      setReachableBoundaryVisibility(event.target.checked);
+    });
+  }
+
   document.querySelectorAll("[data-route-toggle]").forEach((input) => {
     const key = input.dataset.routeToggle;
     input.checked = state.routeVisibility[key];
@@ -666,10 +811,12 @@ function wireControls() {
 function wireMesh3dControls() {
   const slider = document.getElementById("mesh-3d-boost");
   const intensitySlider = document.getElementById("network-intensity");
-  if (!slider || !intensitySlider) return;
+  const visibilityToggle = document.getElementById("network-visibility-toggle");
+  if (!slider || !intensitySlider || !visibilityToggle) return;
 
   state.mesh3dBoost = readMesh3dBoost(slider);
   state.networkIntensity = readNetworkIntensity(intensitySlider);
+  state.networkVisible = visibilityToggle.checked;
   syncMesh3dControls();
   updateNetworkLayerStyle();
 
@@ -679,6 +826,10 @@ function wireMesh3dControls() {
 
   intensitySlider.addEventListener("input", (event) => {
     setNetworkIntensity(readNetworkIntensity(event.target));
+  });
+
+  visibilityToggle.addEventListener("change", (event) => {
+    setNetworkVisibility(event.target.checked);
   });
 }
 
@@ -697,6 +848,7 @@ function syncMesh3dControls() {
   const output = document.getElementById("mesh-3d-boost-value");
   const intensitySlider = document.getElementById("network-intensity");
   const intensityOutput = document.getElementById("network-intensity-value");
+  const visibilityToggle = document.getElementById("network-visibility-toggle");
 
   if (slider) slider.value = String(state.mesh3dBoost);
   if (output) output.textContent = `${Math.round(state.mesh3dBoost)}x`;
@@ -704,6 +856,7 @@ function syncMesh3dControls() {
   if (intensityOutput) {
     intensityOutput.textContent = `${Math.round(state.networkIntensity)}%`;
   }
+  if (visibilityToggle) visibilityToggle.checked = state.networkVisible;
 }
 
 function wirePanelCollapse() {
@@ -848,11 +1001,20 @@ function setNetworkIntensity(value) {
   updateNetworkLayerStyle();
 }
 
+function setNetworkVisibility(visible) {
+  state.networkVisible = Boolean(visible);
+  syncMesh3dControls();
+  if (!state.networkVisible) hideSlopeHover();
+  updateNetworkLayerStyle();
+}
+
 function updateNetworkLayerStyle() {
   if (!state.map) return;
 
-  const use3d = state.mesh3dBoost > 0 && deck3dAvailable();
-  setNativeNetworkVisibility(!use3d);
+  const showNetworkGeometry = state.networkVisible;
+  const use3d =
+    showNetworkGeometry && state.mesh3dBoost > 0 && deck3dAvailable();
+  setNativeNetworkVisibility(showNetworkGeometry && !use3d);
   updateNativeNetworkOpacity();
   updateDeck3dOverlay(use3d);
   syncRendererStateAttributes(use3d);
@@ -864,9 +1026,14 @@ function updateNetworkLayerStyle() {
 
 function syncRendererStateAttributes(use3d) {
   const root = document.documentElement;
-  root.dataset.networkRenderer = use3d ? "deck-3d" : "maplibre-2d";
+  root.dataset.networkRenderer = !state.networkVisible
+    ? "hidden"
+    : use3d
+      ? "deck-3d"
+      : "maplibre-2d";
   root.dataset.deckAvailable = String(deck3dAvailable());
   root.dataset.deckOverlayActive = String(use3d);
+  root.dataset.networkVisible = String(state.networkVisible);
   root.dataset.deckPathCount = String(state.deck3dData?.length || 0);
   root.dataset.heightBoost = String(state.mesh3dBoost);
   root.dataset.networkOpacity = String(networkIntensityRatio());
@@ -1070,6 +1237,23 @@ function setRouteVisibility(key, visible) {
   if (!scenario) return;
   setLayerVisibility(`${scenario.source}-halo`, visible);
   setLayerVisibility(scenario.source, visible);
+  setLayerVisibility(
+    scenario.boundarySource,
+    visible && state.reachableBoundaryVisibility,
+  );
+}
+
+function setReachableBoundaryVisibility(visible) {
+  state.reachableBoundaryVisibility = visible;
+  setLayerVisibility(REACHABLE_PREVIEW_LAYER_ID, visible);
+  for (const scenario of SCENARIOS) {
+    setLayerVisibility(
+      scenario.boundarySource,
+      visible && state.routeVisibility[scenario.key],
+    );
+  }
+  if (visible) setNetworkVisibility(false);
+  else updateNetworkLayerStyle();
 }
 
 function wireSlopeHover() {
@@ -1337,25 +1521,116 @@ async function routeAll(options = {}) {
   }
 
   const requestId = (state.routeRequest += 1);
-  setStatus("Routing");
-
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-
   const start = performance.now();
-  for (const scenario of SCENARIOS) {
-    const route = shortestPath(state.originNode, state.destNode, scenario.key);
+  state.routeResults = {};
+  setReachableBoundaryAnalysis(true, "Analyzing reachable boundaries");
+  setStatus("Updating routes and reachable boundaries");
+  clearReachableBoundaryLayers();
+
+  // Give the loading state a chance to paint before graph work begins.
+  await nextAnimationFrame();
+
+  try {
+    for (const scenario of SCENARIOS) {
+      const route = await shortestPath(
+        state.originNode,
+        state.destNode,
+        scenario.key,
+        scenario.label,
+        requestId,
+      );
+      if (requestId !== state.routeRequest) return;
+
+      state.routeResults[scenario.key] = route;
+      renderRoute(scenario, route);
+
+      // Route lines are the primary result; paint each before heavier network
+      // geometry is assembled.
+      await nextAnimationFrame();
+    }
+
+    setStatus("Routes ready; preparing distance preview");
+    setReachableBoundaryAnalysis(true, "Preparing distance-based boundary");
+
+    const distanceScenario = SCENARIOS.find(
+      (scenario) => scenario.key === "distance",
+    );
+    const distanceRoute = state.routeResults.distance;
+    let distanceBoundary = null;
+
+    if (distanceScenario && distanceRoute) {
+      distanceBoundary = await buildReachableBoundary(
+        distanceRoute,
+        distanceScenario,
+        requestId,
+      );
+      if (requestId !== state.routeRequest) return;
+
+      distanceRoute.reachableBoundary = distanceBoundary;
+      setReachableBoundaryAnalysis(
+        true,
+        "Distance boundary shown; refining slope scenarios",
+      );
+      setStatus("Distance boundary shown; refining slope scenarios");
+      await renderDistancePreview(distanceBoundary, requestId);
+    }
+
+    for (const scenario of SCENARIOS.filter(
+      (item) => item.key !== "distance",
+    )) {
+      if (requestId !== state.routeRequest) return;
+      const route = state.routeResults[scenario.key];
+      if (!route) {
+        renderReachableBoundary(scenario, null);
+        continue;
+      }
+
+      setReachableBoundaryAnalysis(
+        true,
+        `Building ${scenario.label.toLowerCase()} reachable boundary`,
+      );
+      setStatus(`Building ${scenario.label.toLowerCase()} reachable boundary`);
+      const reachableBoundary = await buildReachableBoundary(
+        route,
+        scenario,
+        requestId,
+      );
+      if (requestId !== state.routeRequest) return;
+
+      route.reachableBoundary = reachableBoundary;
+      renderReachableBoundary(scenario, reachableBoundary);
+      await waitForGeoJsonSource(scenario.boundarySource, requestId);
+    }
+
+    if (distanceScenario) {
+      renderReachableBoundary(distanceScenario, distanceBoundary);
+      await waitForGeoJsonSource(distanceScenario.boundarySource, requestId);
+    }
+
     if (requestId !== state.routeRequest) return;
-    renderRoute(scenario, route);
-  }
+    fadeDistancePreview(requestId);
 
-  if (options.fit) {
-    fitRouteView();
-  }
+    if (options.fit) {
+      fitRouteView();
+    }
 
-  setStatus(`Routes updated in ${Math.round(performance.now() - start)} ms`);
+    const elapsed = Math.round(performance.now() - start);
+    document.documentElement.dataset.reachableBoundaryElapsedMs = String(elapsed);
+    setStatus(`Routes and reachable boundaries updated in ${elapsed} ms`);
+  } finally {
+    if (requestId === state.routeRequest) {
+      setReachableBoundaryAnalysis(false);
+    }
+  }
 }
 
-function shortestPath(startNode, endNode, profile) {
+async function shortestPath(
+  startNode,
+  endNode,
+  profile,
+  profileLabel,
+  requestId,
+) {
   const nodeCount = state.data.nodes.length;
   const dist = new Float64Array(nodeCount);
   const previousNode = new Int32Array(nodeCount);
@@ -1368,19 +1643,28 @@ function shortestPath(startNode, endNode, profile) {
   previousReverse.fill(0);
 
   const heap = new MinHeap();
+  const settledNodes = [];
+  let budget = Infinity;
+  let sliceStart = performance.now();
   dist[startNode] = 0;
   heap.push(startNode, 0);
 
   while (heap.size > 0) {
     const current = heap.pop();
     if (current.cost !== dist[current.node]) continue;
-    if (current.node === endNode) break;
+    if (current.cost > budget + ROUTE_COST_EPSILON) break;
+
+    settledNodes.push(current.node);
+    if (current.node === endNode && !Number.isFinite(budget)) {
+      budget = current.cost;
+    }
 
     const edges = state.adjacency[current.node];
     for (const edge of edges) {
       const edgeCost = edge[profile];
       if (!Number.isFinite(edgeCost)) continue;
       const nextCost = current.cost + edgeCost;
+      if (nextCost > budget + ROUTE_COST_EPSILON) continue;
       if (nextCost < dist[edge.to]) {
         dist[edge.to] = nextCost;
         previousNode[edge.to] = current.node;
@@ -1389,9 +1673,18 @@ function shortestPath(startNode, endNode, profile) {
         heap.push(edge.to, nextCost);
       }
     }
+
+    if (performance.now() - sliceStart >= REACHABLE_WORK_SLICE_MS) {
+      const message = `Calculating ${profileLabel.toLowerCase()} route`;
+      setReachableBoundaryAnalysis(true, message);
+      setStatus(message);
+      await nextAnimationFrame();
+      if (requestId !== state.routeRequest) return null;
+      sliceStart = performance.now();
+    }
   }
 
-  if (!Number.isFinite(dist[endNode])) {
+  if (!Number.isFinite(budget)) {
     return null;
   }
 
@@ -1408,10 +1701,16 @@ function shortestPath(startNode, endNode, profile) {
   }
   steps.reverse();
 
-  return summarizeRoute(steps, dist[endNode]);
+  return {
+    ...summarizeRoute(steps, budget, startNode),
+    startNode,
+    endNode,
+    distanceLabels: dist,
+    settledNodes: Int32Array.from(settledNodes),
+  };
 }
 
-function summarizeRoute(steps, cost) {
+function summarizeRoute(steps, cost, startNode) {
   let length = 0;
   let gain = 0;
   let loss = 0;
@@ -1431,6 +1730,11 @@ function summarizeRoute(steps, cost) {
     );
   }
 
+  if (coordinates.length === 0) {
+    const coordinate = nodeLngLat(startNode);
+    coordinates.push(coordinate, coordinate);
+  }
+
   return {
     cost,
     length,
@@ -1446,6 +1750,337 @@ function summarizeRoute(steps, cost) {
       },
     },
   };
+}
+
+async function buildReachableBoundary(route, scenario, requestId) {
+  const seenSegments = new Uint8Array(state.data.segments.length);
+  const segmentIndexes = [];
+  const settledNodes = route.settledNodes;
+  const distanceLabels = route.distanceLabels;
+  let sliceStart = performance.now();
+
+  for (let index = 0; index < settledNodes.length; index += 1) {
+    const node = settledNodes[index];
+    const nodeCost = distanceLabels[node];
+
+    for (const edge of state.adjacency[node]) {
+      const edgeCost = edge[scenario.key];
+      if (!Number.isFinite(edgeCost)) continue;
+      if (nodeCost + edgeCost > route.cost + ROUTE_COST_EPSILON) continue;
+      if (seenSegments[edge.segmentIndex]) continue;
+
+      seenSegments[edge.segmentIndex] = 1;
+      segmentIndexes.push(edge.segmentIndex);
+    }
+
+    if (performance.now() - sliceStart >= REACHABLE_WORK_SLICE_MS) {
+      const percent = Math.round(((index + 1) / settledNodes.length) * 100);
+      const message = `${scenario.label} reachable extent ${percent}%`;
+      setReachableBoundaryAnalysis(true, message);
+      setStatus(message);
+      await nextAnimationFrame();
+      if (requestId !== state.routeRequest) return null;
+      sliceStart = performance.now();
+    }
+  }
+
+  const boundary = await approximateReachableBoundary(
+    segmentIndexes,
+    route,
+    scenario,
+    requestId,
+  );
+  if (requestId !== state.routeRequest) return null;
+
+  return {
+    nodeCount: settledNodes.length,
+    segmentCount: segmentIndexes.length,
+    segmentIndexes: Int32Array.from(segmentIndexes),
+    cellSizeM: boundary?.cellSizeM ?? null,
+    feature: boundary?.feature ?? null,
+  };
+}
+
+async function approximateReachableBoundary(
+  segmentIndexes,
+  route,
+  scenario,
+  requestId,
+) {
+  if (segmentIndexes.length === 0) return null;
+
+  const origin = nodeLngLat(route.startNode);
+  const metersPerDegreeLat = 111320;
+  const metersPerDegreeLng =
+    metersPerDegreeLat * Math.cos((origin[1] * Math.PI) / 180);
+  const cellSizeM = Math.max(55, Math.min(140, route.cost / 90));
+  const occupied = new Set();
+  let sliceStart = performance.now();
+
+  const gridPoint = (coordinate) => [
+    ((coordinate[0] - origin[0]) * metersPerDegreeLng) / cellSizeM,
+    ((coordinate[1] - origin[1]) * metersPerDegreeLat) / cellSizeM,
+  ];
+  const markCell = (x, y) => occupied.add(`${Math.floor(x)},${Math.floor(y)}`);
+
+  for (let index = 0; index < segmentIndexes.length; index += 1) {
+    const geometry = state.data.segments[segmentIndexes[index]].g;
+    if (!geometry || geometry.length === 0) continue;
+
+    let previous = gridPoint(geometry[0]);
+    markCell(previous[0], previous[1]);
+    for (let pointIndex = 1; pointIndex < geometry.length; pointIndex += 1) {
+      const current = gridPoint(geometry[pointIndex]);
+      const steps = Math.max(
+        1,
+        Math.ceil(
+          Math.max(
+            Math.abs(current[0] - previous[0]),
+            Math.abs(current[1] - previous[1]),
+          ) * 2,
+        ),
+      );
+      for (let step = 1; step <= steps; step += 1) {
+        const ratio = step / steps;
+        markCell(
+          previous[0] + (current[0] - previous[0]) * ratio,
+          previous[1] + (current[1] - previous[1]) * ratio,
+        );
+      }
+      previous = current;
+    }
+
+    if (performance.now() - sliceStart >= REACHABLE_WORK_SLICE_MS) {
+      const percent = Math.round(((index + 1) / segmentIndexes.length) * 100);
+      const message = `${scenario.label} boundary grid ${percent}%`;
+      setReachableBoundaryAnalysis(true, message);
+      setStatus(message);
+      await nextAnimationFrame();
+      if (requestId !== state.routeRequest) return null;
+      sliceStart = performance.now();
+    }
+  }
+
+  setReachableBoundaryAnalysis(true, `Tracing ${scenario.label.toLowerCase()} boundary`);
+  setStatus(`Tracing ${scenario.label.toLowerCase()} boundary`);
+  await nextAnimationFrame();
+  if (requestId !== state.routeRequest) return null;
+
+  const buffered = new Set();
+  for (const key of occupied) {
+    const [x, y] = key.split(",").map(Number);
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        buffered.add(`${x + dx},${y + dy}`);
+      }
+    }
+  }
+
+  const edges = [];
+  const outgoing = new Map();
+  const addEdge = (startX, startY, endX, endY) => {
+    const edge = {
+      start: [startX, startY],
+      end: [endX, endY],
+      used: false,
+    };
+    const edgeIndex = edges.length;
+    const key = `${startX},${startY}`;
+    edges.push(edge);
+    const bucket = outgoing.get(key);
+    if (bucket) bucket.push(edgeIndex);
+    else outgoing.set(key, [edgeIndex]);
+  };
+
+  sliceStart = performance.now();
+  const bufferedCells = Array.from(buffered);
+  for (let index = 0; index < bufferedCells.length; index += 1) {
+    const [x, y] = bufferedCells[index].split(",").map(Number);
+    if (!buffered.has(`${x},${y - 1}`)) addEdge(x, y, x + 1, y);
+    if (!buffered.has(`${x + 1},${y}`)) addEdge(x + 1, y, x + 1, y + 1);
+    if (!buffered.has(`${x},${y + 1}`)) addEdge(x + 1, y + 1, x, y + 1);
+    if (!buffered.has(`${x - 1},${y}`)) addEdge(x, y + 1, x, y);
+
+    if (performance.now() - sliceStart >= REACHABLE_WORK_SLICE_MS) {
+      await nextAnimationFrame();
+      if (requestId !== state.routeRequest) return null;
+      sliceStart = performance.now();
+    }
+  }
+
+  const rings = traceBoundaryRings(edges, outgoing);
+  const outerRing = rings
+    .map((ring) => ({ ring, area: signedRingArea(ring) }))
+    .filter((item) => item.area > 0)
+    .sort((a, b) => b.area - a.area)[0]?.ring;
+  if (!outerRing) return null;
+
+  const simplified = removeCollinearBoundaryPoints(outerRing);
+  const smoothed = smoothBoundaryRing(simplified, 2);
+  const coordinates = smoothed.map(([x, y]) => [
+    origin[0] + (x * cellSizeM) / metersPerDegreeLng,
+    origin[1] + (y * cellSizeM) / metersPerDegreeLat,
+  ]);
+
+  return {
+    cellSizeM,
+    feature: {
+      type: "Feature",
+      properties: {
+        profile: scenario.key,
+        color: scenario.color,
+        budget: route.cost,
+        approximate: true,
+        method: "buffered-grid-envelope",
+        cellSizeM,
+      },
+      geometry: {
+        type: "Polygon",
+        coordinates: [coordinates],
+      },
+    },
+  };
+}
+
+function traceBoundaryRings(edges, outgoing) {
+  const rings = [];
+
+  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
+    const firstEdge = edges[edgeIndex];
+    if (firstEdge.used) continue;
+
+    const ring = [firstEdge.start];
+    let currentEdge = firstEdge;
+    currentEdge.used = true;
+
+    while (ring.length <= edges.length + 1) {
+      ring.push(currentEdge.end);
+      if (sameGridPoint(currentEdge.end, ring[0])) break;
+
+      const candidates = outgoing.get(
+        `${currentEdge.end[0]},${currentEdge.end[1]}`,
+      );
+      const nextIndex = candidates?.find((candidate) => !edges[candidate].used);
+      if (nextIndex == null) break;
+      currentEdge = edges[nextIndex];
+      currentEdge.used = true;
+    }
+
+    if (ring.length >= 4 && sameGridPoint(ring[0], ring[ring.length - 1])) {
+      rings.push(ring);
+    }
+  }
+
+  return rings;
+}
+
+function sameGridPoint(a, b) {
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+function signedRingArea(ring) {
+  let area = 0;
+  for (let index = 1; index < ring.length; index += 1) {
+    const previous = ring[index - 1];
+    const current = ring[index];
+    area += previous[0] * current[1] - current[0] * previous[1];
+  }
+  return area / 2;
+}
+
+function removeCollinearBoundaryPoints(ring) {
+  const points = ring.slice(0, -1);
+  if (points.length <= 3) return ring;
+
+  const simplified = [];
+  for (let index = 0; index < points.length; index += 1) {
+    const previous = points[(index - 1 + points.length) % points.length];
+    const current = points[index];
+    const next = points[(index + 1) % points.length];
+    const cross =
+      (current[0] - previous[0]) * (next[1] - current[1]) -
+      (current[1] - previous[1]) * (next[0] - current[0]);
+    if (cross !== 0) simplified.push(current);
+  }
+
+  simplified.push(simplified[0]);
+  return simplified;
+}
+
+function smoothBoundaryRing(ring, iterations) {
+  let points = ring.slice(0, -1);
+  for (let iteration = 0; iteration < iterations; iteration += 1) {
+    const smoothed = [];
+    for (let index = 0; index < points.length; index += 1) {
+      const current = points[index];
+      const next = points[(index + 1) % points.length];
+      smoothed.push([
+        current[0] * 0.75 + next[0] * 0.25,
+        current[1] * 0.75 + next[1] * 0.25,
+      ]);
+      smoothed.push([
+        current[0] * 0.25 + next[0] * 0.75,
+        current[1] * 0.25 + next[1] * 0.75,
+      ]);
+    }
+    points = smoothed;
+  }
+
+  points.push(points[0]);
+  return points;
+}
+
+function clearReachableBoundaryLayers() {
+  const empty = emptyFeatureCollection();
+  state.map.getSource(REACHABLE_PREVIEW_SOURCE_ID)?.setData(empty);
+  if (state.map.getLayer(REACHABLE_PREVIEW_LAYER_ID)) {
+    state.map.setPaintProperty(
+      REACHABLE_PREVIEW_LAYER_ID,
+      "line-opacity",
+      REACHABLE_PREVIEW_OPACITY,
+    );
+  }
+
+  for (const scenario of SCENARIOS) {
+    state.map.getSource(scenario.boundarySource)?.setData(empty);
+    const budgetElement = document.getElementById(scenario.budgetId);
+    if (budgetElement) budgetElement.textContent = "Approx. boundary pending";
+  }
+}
+
+async function renderDistancePreview(reachableBoundary, requestId) {
+  if (!reachableBoundary?.feature) return;
+  state.map.getSource(REACHABLE_PREVIEW_SOURCE_ID)?.setData({
+    type: "FeatureCollection",
+    features: [reachableBoundary.feature],
+  });
+  await waitForGeoJsonSource(REACHABLE_PREVIEW_SOURCE_ID, requestId);
+}
+
+function fadeDistancePreview(requestId) {
+  if (state.map.getLayer(REACHABLE_PREVIEW_LAYER_ID)) {
+    state.map.setPaintProperty(
+      REACHABLE_PREVIEW_LAYER_ID,
+      "line-opacity",
+      0,
+    );
+  }
+
+  window.setTimeout(() => {
+    if (requestId !== state.routeRequest) return;
+    state.map
+      .getSource(REACHABLE_PREVIEW_SOURCE_ID)
+      ?.setData(emptyFeatureCollection());
+  }, 320);
+}
+
+async function waitForGeoJsonSource(sourceId, requestId) {
+  const deadline = performance.now() + 2500;
+  do {
+    await nextAnimationFrame();
+    if (requestId !== state.routeRequest) return;
+    if (state.map.isSourceLoaded(sourceId)) return;
+  } while (performance.now() < deadline);
 }
 
 function appendRouteCoordinates(target, nextLine) {
@@ -1475,10 +2110,12 @@ function sameCoordinate(a, b) {
 
 function renderRoute(scenario, route) {
   const source = state.map.getSource(scenario.source);
+  const budgetElement = document.getElementById(scenario.budgetId);
   if (!route) {
     source.setData(emptyFeatureCollection());
     document.getElementById(scenario.summaryId).textContent = "No connected route";
     document.getElementById(scenario.lengthId).textContent = "--";
+    if (budgetElement) budgetElement.textContent = "Approx. boundary unavailable";
     return;
   }
 
@@ -1490,6 +2127,33 @@ function renderRoute(scenario, route) {
   document.getElementById(scenario.summaryId).textContent =
     `Gain ${formatSignedMeters(route.gain)} / loss ${formatMeters(route.loss)} / max ${Math.round(route.maxSteep)}%`;
   document.getElementById(scenario.lengthId).textContent = formatMeters(route.length);
+}
+
+function renderReachableBoundary(scenario, reachableBoundary) {
+  const source = state.map.getSource(scenario.boundarySource);
+  const budgetElement = document.getElementById(scenario.budgetId);
+
+  if (!reachableBoundary?.feature) {
+    source.setData(emptyFeatureCollection());
+    if (budgetElement) budgetElement.textContent = "Approx. boundary unavailable";
+    document.documentElement.removeAttribute(
+      `data-boundary-${scenario.key}-points`,
+    );
+    return;
+  }
+
+  source.setData({
+    type: "FeatureCollection",
+    features: [reachableBoundary.feature],
+  });
+  if (budgetElement) {
+    budgetElement.textContent =
+      `Approx. boundary · score ${formatCostScore(reachableBoundary.feature.properties.budget)}`;
+  }
+  document.documentElement.setAttribute(
+    `data-boundary-${scenario.key}-points`,
+    String(reachableBoundary.feature.geometry.coordinates[0].length),
+  );
 }
 
 class MinHeap {

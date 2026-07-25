@@ -8,7 +8,7 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
     />
-    <link rel="stylesheet" href="./styles.css?v=2026-07-06-3d36" />
+    <link rel="stylesheet" href="./styles.css?v=2026-07-24-boundary4" />
   </head>
   <body>
     <main id="app-shell">
@@ -79,6 +79,14 @@
             </div>
 
             <div class="mesh-control" aria-label="Network display controls">
+              <label class="mesh-control__toggle">
+                <span>Network visibility</span>
+                <input
+                  id="network-visibility-toggle"
+                  class="toggle-switch"
+                  type="checkbox"
+                />
+              </label>
               <label class="mesh-control__slider">
                 <span>Height boost</span>
                 <output id="mesh-3d-boost-value" for="mesh-3d-boost">0x</output>
@@ -107,6 +115,70 @@
               </label>
             </div>
 
+            <div
+              id="reachable-boundary-control"
+              class="reachable-boundary-control"
+              aria-label="Approximate reachable boundary display"
+              aria-busy="false"
+            >
+              <label class="reachable-boundary-control__topline">
+                <span class="reachable-boundary-control__title"
+                  >Approx. reachable boundary</span
+                >
+                <input
+                  id="reachable-boundary-toggle"
+                  class="toggle-switch"
+                  type="checkbox"
+                  checked
+                />
+              </label>
+              <p class="reachable-boundary-control__description">
+                Colored outlines approximate the outer extent of complete
+                network segments reached within each scenario's route-cost score.
+              </p>
+              <div class="reachable-boundary-key" aria-label="Boundary color key">
+                <span>
+                  <i
+                    class="reachable-boundary-key__line reachable-boundary-key__line--distance"
+                  ></i>
+                  Distance
+                </span>
+                <span>
+                  <i
+                    class="reachable-boundary-key__line reachable-boundary-key__line--accessible"
+                  ></i>
+                  Accessible
+                </span>
+                <span>
+                  <i
+                    class="reachable-boundary-key__line reachable-boundary-key__line--comfort"
+                  ></i>
+                  Comfort
+                </span>
+                <span>
+                  <i
+                    class="reachable-boundary-key__line reachable-boundary-key__line--preview"
+                  ></i>
+                  First preview
+                </span>
+              </div>
+              <div
+                id="reachable-boundary-state"
+                class="reachable-boundary-state"
+                role="status"
+                aria-live="polite"
+                hidden
+              >
+                <span
+                  class="reachable-boundary-state__spinner"
+                  aria-hidden="true"
+                ></span>
+                <span id="reachable-boundary-state-text"
+                  >Analyzing reachable boundaries</span
+                >
+              </div>
+            </div>
+
             <div class="scenario-list">
               <article class="scenario scenario--distance">
                 <label class="scenario__topline">
@@ -114,10 +186,20 @@
                     <span class="scenario__dot scenario__dot--distance"></span>
                     <span>2D shortest</span>
                   </span>
-                  <input data-route-toggle="distance" type="checkbox" checked />
+                  <input
+                    class="toggle-switch"
+                    data-route-toggle="distance"
+                    type="checkbox"
+                    checked
+                  />
                 </label>
                 <div class="scenario__details">
-                  <p id="distance-summary">Loading</p>
+                  <div class="scenario__copy">
+                    <p id="distance-summary">Loading</p>
+                    <p id="distance-budget" class="scenario__budget">
+                      Approx. boundary pending
+                    </p>
+                  </div>
                   <strong id="distance-length">--</strong>
                 </div>
               </article>
@@ -130,13 +212,19 @@
                     <span>Accessible</span>
                   </span>
                   <input
+                    class="toggle-switch"
                     data-route-toggle="accessible"
                     type="checkbox"
                     checked
                   />
                 </label>
                 <div class="scenario__details">
-                  <p id="accessible-summary">Loading</p>
+                  <div class="scenario__copy">
+                    <p id="accessible-summary">Loading</p>
+                    <p id="accessible-budget" class="scenario__budget">
+                      Approx. boundary pending
+                    </p>
+                  </div>
                   <strong id="accessible-length">--</strong>
                 </div>
               </article>
@@ -146,10 +234,20 @@
                     <span class="scenario__dot scenario__dot--comfort"></span>
                     <span>Comfort</span>
                   </span>
-                  <input data-route-toggle="comfort" type="checkbox" checked />
+                  <input
+                    class="toggle-switch"
+                    data-route-toggle="comfort"
+                    type="checkbox"
+                    checked
+                  />
                 </label>
                 <div class="scenario__details">
-                  <p id="comfort-summary">Loading</p>
+                  <div class="scenario__copy">
+                    <p id="comfort-summary">Loading</p>
+                    <p id="comfort-budget" class="scenario__budget">
+                      Approx. boundary pending
+                    </p>
+                  </div>
                   <strong id="comfort-length">--</strong>
                 </div>
               </article>
@@ -571,6 +669,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@deck.gl/core@9.0.0/dist.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@deck.gl/layers@9.0.0/dist.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@deck.gl/mapbox@9.0.0/dist.min.js"></script>
-    <script src="./app.js?v=2026-07-06-3d36"></script>
+    <script src="./app.js?v=2026-07-24-boundary4"></script>
   </body>
 </html>
