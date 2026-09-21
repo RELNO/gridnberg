@@ -45,6 +45,7 @@ network.
 | `qgis/nyc_ped_net_radius50m_routing.gpkg`           | GeoPackage version of the routing network and nodes.                 |
 | `scripts/pedestrian_network_height_workflow.ipynb`  | Reproducible workflow for assigning elevation and exporting outputs. |
 | `scripts/export_webapp_data.py`                     | Converts the GeoPackage into compact web-app data files.             |
+| [`video/`](video/README.md)                         | Reproducible Instagram video renderer, storyboard, and setup instructions. |
 
 The authoritative public data files are the two CSVs in `outputs/`. The app data
 under `app/data/` is generated from the GeoPackage and is optimized for browser

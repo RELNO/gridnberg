@@ -1,0 +1,4 @@
+# Rendered media belongs in the root output/ directory, never in source control.
+*.mp4
+*.webm
+*.mov

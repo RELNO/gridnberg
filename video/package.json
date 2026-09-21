@@ -1,0 +1,17 @@
+{
+  "name": "gridnberg-video",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Reproduce the Gridnberg Instagram demonstration video",
+  "scripts": {
+    "render": "node render_instagram_video.cjs",
+    "stills": "node render_instagram_video.cjs --stills",
+    "draft": "node render_instagram_video.cjs --draft"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

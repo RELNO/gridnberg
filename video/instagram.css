@@ -1,0 +1,41 @@
+/* Recording-only presentation. The shipped app is unchanged. */
+#routing-panel { display:none !important; }
+.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display:none !important; }
+.maplibregl-ctrl-attrib { display:none !important; }
+.pin { width:26px !important; height:26px !important; box-shadow:0 0 0 5px #0005,0 3px 14px #000 !important; font-size:12px !important; }
+.pin span { font-size:12px !important; }
+#film { position:fixed; inset:0; pointer-events:none; z-index:20; color:#f8f7fa; font-family:Arial,Helvetica,sans-serif; }
+#film::before { content:''; position:absolute; inset:0; background:linear-gradient(180deg,rgba(5,5,12,.94) 0%,rgba(5,5,12,.78) 13%,transparent 26%,transparent 62%,rgba(5,5,12,.88) 79%,#05050b 100%); }
+.film-top { position:absolute; left:34px; right:54px; top:78px; }
+.film-brand { display:flex; gap:9px; align-items:center; font-size:15px; font-weight:700; letter-spacing:-.2px; }
+.film-mark { width:17px; height:17px; display:block; background:linear-gradient(140deg,#2bd4ff,#bf36a0 65%,#ff9568); clip-path:polygon(0 100%,0 38%,30% 68%,65% 0,100% 40%,100% 100%); }
+.film-eyebrow { margin-top:29px; display:flex; gap:9px; align-items:center; font-size:10px; letter-spacing:2px; color:#bdb6c9; font-weight:700; }
+.film-title { margin:11px 0 0; max-width:455px; font-size:33px; line-height:1.08; font-weight:700; letter-spacing:-1px; }
+.film-bottom { position:absolute; left:34px; right:60px; bottom:147px; }
+.film-progress { position:absolute; left:34px; right:60px; bottom:91px; display:flex; gap:5px; height:2px; }
+.film-progress div { flex:1; background:#ffffff21; overflow:hidden; }
+.film-progress i { display:block; height:100%; background:#d3bbc9; transform-origin:left; }
+.film-cards { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.film-card { padding:13px 10px 12px; background:rgba(16,15,24,.92); border:1px solid #ffffff18; border-top:2px solid var(--accent); border-radius:8px; }
+.film-card.inactive { opacity:.26; }
+.film-card-label { font-size:11px; color:var(--accent); font-weight:700; white-space:nowrap; }
+.film-card-value { margin-top:10px; font-size:24px; letter-spacing:-.7px; font-weight:700; }
+.film-card-value small { font-size:12px; font-weight:400; letter-spacing:0; }
+.film-card-note { margin-top:5px; font-size:10px; color:#b8b2c6; line-height:1.4; }
+.film-note { font-size:13px; line-height:1.4; margin-top:12px; color:#c7c3cf; }
+.film-chip { display:inline-flex; gap:10px; align-items:center; padding:10px 13px; border:1px solid #ffffff24; background:#111018dd; border-radius:24px; font-size:12px; color:#ddd8e5; }
+.film-led { width:6px; height:6px; border-radius:50%; background:#ff9568; box-shadow:0 0 10px #ff95684d; }
+.film-scale { background:rgba(16,15,24,.94); padding:15px 17px; border:1px solid #ffffff19; border-radius:9px; }
+.film-scale-head { display:flex; align-items:center; font-size:13px; font-weight:700; }
+.film-scale-head b { margin-left:auto; font-size:20px; color:#ffad89; }
+.film-scale-bar { margin:13px 0 8px; height:5px; background:linear-gradient(90deg,#3c2b7d,#8c34af,#ff207f,#ff9b67,#fff8ee); border-radius:3px; }
+.film-scale-labels { display:flex; justify-content:space-between; font-size:10px; color:#bdb6c9; }
+.film-slider { margin:15px 0 10px; height:4px; background:#34303e; border-radius:3px; position:relative; }
+.film-slider i { position:absolute; top:0; bottom:0; left:0; background:#ff9568; border-radius:3px; }
+.film-slider i::after { content:''; position:absolute; top:-4px; right:-6px; width:12px; height:12px; border-radius:50%; background:#fff1e8; }
+.film-cursor { position:absolute; width:40px; height:40px; border:2px solid #fff8; border-radius:50%; background:#ffffff14; transform:translate(-50%,-50%); box-shadow:0 0 25px #fff2; }
+.film-cursor::after { content:''; position:absolute; width:7px; height:7px; background:#fff; border-radius:50%; left:14.5px; top:14.5px; }
+.segment-hover-popup { z-index:21; }
+.segment-hover-popup .maplibregl-popup-content { font-family:Arial,sans-serif !important; padding:16px 18px !important; border:1px solid #ff956888 !important; border-radius:10px !important; background:#17121ff5 !important; color:#fff !important; box-shadow:0 10px 40px #000a !important; }
+.segment-hover-popup .slope-popup__title { font-size:14px !important; }
+.segment-hover-popup .slope-popup__label,.segment-hover-popup .slope-popup__value { font-size:13px !important; }
