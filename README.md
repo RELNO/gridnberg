@@ -21,7 +21,7 @@ network.
 
 | Dataset                   | Suggested citation                                                                                                                                                                                                                |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gridnberg                 | Noyman, A. (2026). _Gridnberg: A topography-aware pedestrian routing dataset for New York City_ [Data set and software]. https://arielnoyman.com/gridnberg                                                                        |
+| Gridnberg                 | Noyman, A. (2026). _Gridnberg: A topography-aware pedestrian routing dataset for New York City_ [Data set and software]. https://relno.github.io/gridnberg/                                                                        |
 | Source pedestrian network | Sevtsuk, A., Basu, R., Liu, L., Alhassan, A., et al. (2026). _Spatial distribution of foot traffic in New York City and applications for urban planning_. _Nature Cities_, 3, 136-145. https://doi.org/10.1038/s44284-025-00383-y |
 
 ```bibtex
@@ -30,7 +30,7 @@ network.
   title = {Gridnberg: A Topography-Aware Pedestrian Routing Dataset for New York City},
   year = {2026},
   type = {Data set and software},
-  url = {https://arielnoyman.com/gridnberg}
+  url = {https://relno.github.io/gridnberg/}
 }
 ```
 
