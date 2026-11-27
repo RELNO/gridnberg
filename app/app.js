@@ -130,38 +130,6 @@ const DEFAULT_ROUTE = {
   destination: [-73.97337292730204, 40.66892073171586],
 };
 
-const darkRasterStyle = {
-  version: 8,
-  glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
-  sources: {
-    "carto-dark": {
-      type: "raster",
-      tiles: [
-        "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-        "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-        "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-        "https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-      ],
-      tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    },
-  },
-  layers: [
-    {
-      id: "carto-dark",
-      type: "raster",
-      source: "carto-dark",
-      paint: {
-        "raster-opacity": 0.82,
-        "raster-brightness-min": 0.02,
-        "raster-brightness-max": 0.72,
-        "raster-saturation": -0.75,
-      },
-    },
-  ],
-};
-
 function setStatus(message) {
   document.getElementById("status").textContent = message;
   setLoadingMessage(message);
@@ -261,7 +229,7 @@ function createMap() {
   setStatus("Initializing map");
   const map = new maplibregl.Map({
     container: "map",
-    style: darkRasterStyle,
+    style: "https://tiles.openfreemap.org/styles/dark",
     center: [-73.98144, 40.66727],
     zoom: 14.35,
     pitch: 0,
